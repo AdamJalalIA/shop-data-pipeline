@@ -1,5 +1,4 @@
 services:
-  # PostgreSQL Database
   postgres:
     image: postgres:15-alpine
     container_name: shop-postgres
@@ -12,14 +11,13 @@ services:
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U shopuser"]
+      test: [ "CMD-SHELL", "pg_isready -U shopuser -d shopdb" ]
       interval: 10s
       timeout: 5s
       retries: 5
     networks:
       - shop-network
 
-  # Zookeeper (required for Kafka)
   zookeeper:
     image: confluentinc/cp-zookeeper:7.5.0
     container_name: shop-zookeeper
@@ -31,7 +29,6 @@ services:
     networks:
       - shop-network
 
-  # Kafka Broker
   kafka:
     image: confluentinc/cp-kafka:7.5.0
     container_name: shop-kafka
@@ -39,7 +36,6 @@ services:
       - zookeeper
     ports:
       - "9092:9092"
-      - "9093:9093"
     environment:
       KAFKA_BROKER_ID: 1
       KAFKA_ZOOKEEPER_CONNECT: zookeeper:2181
@@ -49,18 +45,15 @@ services:
       KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
       KAFKA_AUTO_CREATE_TOPICS_ENABLE: "true"
     healthcheck:
-      test: ["CMD", "kafka-broker-api-versions", "--bootstrap-server", "localhost:29092"]
+      test: [ "CMD", "kafka-broker-api-versions", "--bootstrap-server", "localhost:29092" ]
       interval: 10s
       timeout: 5s
       retries: 5
     networks:
       - shop-network
 
-  # Server (Service 2) - Receives tickets and produces to Kafka
   server:
-    build:
-      context: ./server
-      dockerfile: Dockerfile
+    build: ./server
     container_name: shop-server
     depends_on:
       kafka:
@@ -73,11 +66,8 @@ services:
     networks:
       - shop-network
 
-  # Saver (Service 3) - Consumes from Kafka and saves to PostgreSQL
   saver:
-    build:
-      context: ./saver
-      dockerfile: Dockerfile
+    build: ./saver
     container_name: shop-saver
     depends_on:
       kafka:
@@ -87,27 +77,21 @@ services:
     environment:
       KAFKA_BOOTSTRAP_SERVERS: kafka:29092
       KAFKA_TOPIC: shop-tickets
-      KAFKA_GROUP_ID: saver-group
       POSTGRES_HOST: postgres
-      POSTGRES_PORT: 5432
       POSTGRES_DB: shopdb
       POSTGRES_USER: shopuser
       POSTGRES_PASSWORD: shoppass
     networks:
       - shop-network
 
-  # Admin Server (Service 4) - Retrieves data from PostgreSQL
   admin-server:
-    build:
-      context: ./admin-server
-      dockerfile: Dockerfile
+    build: ./admin-server
     container_name: shop-admin-server
     depends_on:
       postgres:
         condition: service_healthy
     environment:
       POSTGRES_HOST: postgres
-      POSTGRES_PORT: 5432
       POSTGRES_DB: shopdb
       POSTGRES_USER: shopuser
       POSTGRES_PASSWORD: shoppass
@@ -116,11 +100,8 @@ services:
     networks:
       - shop-network
 
-  # Ticket Generator (Service 1) - Generates tickets and sends to server
   ticket-gen:
-    build:
-      context: ./ticket-gen
-      dockerfile: Dockerfile
+    build: ./ticket-gen
     container_name: shop-ticket-gen
     depends_on:
       server:
@@ -131,54 +112,25 @@ services:
     networks:
       - shop-network
 
-  # Stock Initialization - Initialize stock data
-  init-stock:
-    build:
-      context: ./init-stock
-      dockerfile: Dockerfile
-    container_name: shop-init-stock
-    depends_on:
-      postgres:
-        condition: service_healthy
-      saver:
-        condition: service_started
-    environment:
-      POSTGRES_HOST: postgres
-      POSTGRES_PORT: 5432
-      POSTGRES_DB: shopdb
-      POSTGRES_USER: shopuser
-      POSTGRES_PASSWORD: shoppass
-    networks:
-      - shop-network
-    restart: "no"
-
-  # Notifier (Service 5) - Monitors stock and generates alerts
   notifier:
-    build:
-      context: ./notifier
-      dockerfile: Dockerfile
+    build: ./notifier
     container_name: shop-notifier
     depends_on:
       kafka:
         condition: service_healthy
       postgres:
         condition: service_healthy
-      init-stock:
-        condition: service_completed_successfully
     environment:
       KAFKA_BOOTSTRAP_SERVERS: kafka:29092
       KAFKA_TOPIC: shop-tickets
       KAFKA_TOPIC_ALERTS: stock-alerts
-      KAFKA_GROUP_ID: notifier-group
       POSTGRES_HOST: postgres
-      POSTGRES_PORT: 5432
       POSTGRES_DB: shopdb
       POSTGRES_USER: shopuser
       POSTGRES_PASSWORD: shoppass
     networks:
       - shop-network
 
-  # Prometheus - Metrics collection
   prometheus:
     image: prom/prometheus:latest
     container_name: shop-prometheus
@@ -193,7 +145,6 @@ services:
     networks:
       - shop-network
 
-  # Grafana - Metrics visualization
   grafana:
     image: grafana/grafana:latest
     container_name: shop-grafana
@@ -217,7 +168,7 @@ volumes:
   prometheus_data:
   grafana_data:
 
+
 networks:
   shop-network:
     driver: bridge
-
